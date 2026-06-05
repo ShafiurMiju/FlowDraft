@@ -63,6 +63,26 @@ actor GroqTranslationManager {
         }
     }
 
+    /// Translate already-transcribed English (e.g. from the diarizer) for a given
+    /// source/speaker and publish it. Reuses the same translate→publish path as the
+    /// Whisper pipeline, including the per-source newest-wins guard.
+    func translateAndPublish(source: AudioSource, id: UInt64, english: String) async {
+        let trimmed = english.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isMeaningful(trimmed) else { return }
+        do {
+            let bangla = try await translate(english: trimmed)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !bangla.isEmpty else { return }
+            await publish(source: source, id: id, english: trimmed, bangla: bangla)
+        } catch let error as GroqError {
+            await report(error)
+        } catch is CancellationError {
+            // shutting down
+        } catch {
+            await report(.transport(error.localizedDescription))
+        }
+    }
+
     private func process(_ chunk: AudioChunk) async {
         do {
             let english = try await transcribe(wav: chunk.wav)

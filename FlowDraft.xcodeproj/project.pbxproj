@@ -13,6 +13,7 @@
 		8F1878463D4556FDEAC60F7F /* CaptureCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDB9481C663F45B40D855A67 /* CaptureCoordinator.swift */; };
 		9209AF6384579CA690AF9033 /* FlowDraftApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A783DDA838E694354032ADF0 /* FlowDraftApp.swift */; };
 		C0D42ACC6EE53096EAD9A840 /* FloatingOverlayWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56717F80759BD5B5C4276D2 /* FloatingOverlayWindow.swift */; };
+		C4E3335A9BC7D174B373BD8D /* SpeakerDiarizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2EE2DC27E4C06AA3D58408D /* SpeakerDiarizer.swift */; };
 		CE4BE60533E57719E754797A /* AppModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F5EE1C16750E81F92935047 /* AppModels.swift */; };
 		E791AB05FDC8CDDBC452E3DB /* AudioCaptureEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CDD032C570920945C7571F0 /* AudioCaptureEngine.swift */; };
 		F4CF26A21D70899B6926DBEB /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0BEC1AC03AE1BC68DF75B2F /* ContentView.swift */; };
@@ -28,6 +29,7 @@
 		A783DDA838E694354032ADF0 /* FlowDraftApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowDraftApp.swift; sourceTree = "<group>"; };
 		BDB9481C663F45B40D855A67 /* CaptureCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureCoordinator.swift; sourceTree = "<group>"; };
 		BFA9B35FB0EFCD25AFB09736 /* GroqTranslationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroqTranslationManager.swift; sourceTree = "<group>"; };
+		C2EE2DC27E4C06AA3D58408D /* SpeakerDiarizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeakerDiarizer.swift; sourceTree = "<group>"; };
 		F0BEC1AC03AE1BC68DF75B2F /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -50,6 +52,7 @@
 				A56717F80759BD5B5C4276D2 /* FloatingOverlayWindow.swift */,
 				A783DDA838E694354032ADF0 /* FlowDraftApp.swift */,
 				BFA9B35FB0EFCD25AFB09736 /* GroqTranslationManager.swift */,
+				C2EE2DC27E4C06AA3D58408D /* SpeakerDiarizer.swift */,
 				0D53CBA29C6E9E4D358CDB67 /* TranscriptWindow.swift */,
 				45DD9F840CBE9A2CBC4A0B4E /* WAVEncoder.swift */,
 			);
@@ -130,6 +133,7 @@
 				C0D42ACC6EE53096EAD9A840 /* FloatingOverlayWindow.swift in Sources */,
 				9209AF6384579CA690AF9033 /* FlowDraftApp.swift in Sources */,
 				0E37F8A76511BF2DED067718 /* GroqTranslationManager.swift in Sources */,
+				C4E3335A9BC7D174B373BD8D /* SpeakerDiarizer.swift in Sources */,
 				2ED0AAD1576B01FCB31AE28E /* TranscriptWindow.swift in Sources */,
 				42FDC301639EF7ED09F67EC4 /* WAVEncoder.swift in Sources */,
 			);

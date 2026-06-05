@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pipelineGeneration: UInt64 = 0
     private var statusItem: NSStatusItem?
     private var clickThroughItem: NSMenuItem?
+    private var diarizeItem: NSMenuItem?
 
     /// The Audio Source submenu and a cache of apps to populate it. Rebuilt when
     /// the menu opens (fresh app list) and whenever the selection changes.
@@ -47,6 +48,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         static let mode = "FlowDraft.mode"            // "system" | "auto" | "apps"
         static let selectedApps = "FlowDraft.selectedApps"
         static let clickThrough = "FlowDraft.clickThrough"   // overlay ignores mouse
+        static let diarize = "FlowDraft.diarize"             // identify speakers
+    }
+
+    /// When on, route audio through Deepgram for transcription + speaker
+    /// diarization instead of Groq Whisper. Requires a Deepgram key.
+    private var diarizeEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: Keys.diarize) }
+        set { UserDefaults.standard.set(newValue, forKey: Keys.diarize) }
     }
 
     /// Whether the overlay is click-through (ignores mouse/scroll). Default false
@@ -127,8 +136,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let clearItem = NSMenuItem(title: "Clear Transcript",  action: #selector(menuClearTranscript), keyEquivalent: "")
         clickThroughItem = NSMenuItem(title: "Overlay click-through", action: #selector(toggleClickThrough), keyEquivalent: "")
         clickThroughItem?.toolTip = "When on, the overlay ignores the mouse (can't scroll it) and lets clicks/scroll pass to what's underneath."
+        diarizeItem = NSMenuItem(title: "Identify speakers", action: #selector(toggleDiarize), keyEquivalent: "")
+        diarizeItem?.toolTip = "Label lines by speaker (Speaker 1/2/3…) using Deepgram. Needs DEEPGRAM_API_KEY in ~/.flowdraft/config."
         let quitItem  = NSMenuItem(title: "Quit FlowDraft",    action: #selector(menuQuit),  keyEquivalent: "")
-        for entry in [startItem, stopItem, transcriptItem, clearItem, clickThroughItem].compactMap({ $0 }) { entry.target = self }
+        for entry in [startItem, stopItem, transcriptItem, clearItem, clickThroughItem, diarizeItem].compactMap({ $0 }) { entry.target = self }
         quitItem.target = self
 
         let sourcesItem = NSMenuItem(title: "Audio Source", action: nil, keyEquivalent: "")
@@ -138,6 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(stopItem)
         menu.addItem(.separator())
         menu.addItem(sourcesItem)
+        if let diarizeItem { menu.addItem(diarizeItem) }
         menu.addItem(transcriptItem)
         menu.addItem(clearItem)
         if let clickThroughItem { menu.addItem(clickThroughItem) }
@@ -147,6 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.menu = menu
         statusItem = item
         clickThroughItem?.state = clickThrough ? .on : .off
+        diarizeItem?.state = diarizeEnabled ? .on : .off
 
         rebuildSourcesMenu()
     }
@@ -221,6 +234,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         clickThrough.toggle()
         overlay?.setClickThrough(clickThrough)
         clickThroughItem?.state = clickThrough ? .on : .off
+    }
+
+    @objc private func toggleDiarize() {
+        diarizeEnabled.toggle()
+        diarizeItem?.state = diarizeEnabled ? .on : .off
+        if pipelineTask != nil {   // apply immediately if running
+            stop()
+            start()
+        }
     }
     @objc private func menuQuit() {
         // Tear capture down BEFORE terminating so the SCStreams / capture indicator
@@ -308,16 +330,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pipelineGeneration &+= 1
         let myGeneration = pipelineGeneration
 
+        let diarize = diarizeEnabled
         pipelineTask = Task { [weak self] in
             guard let self else { return }
             do {
+                // Build the diarizer FIRST so a missing key errors before we start
+                // capturing (and before flipping the UI to "Live").
+                let diarizer: SpeakerDiarizer? = diarize ? try SpeakerDiarizer() : nil
                 let chunks = try await coordinator.start(selection: sel)
                 // Only show "Live" if a stop()/restart didn't race this start —
                 // otherwise we'd clobber the .stopped status and the UI would stick on "Live".
                 await MainActor.run {
                     if self.pipelineGeneration == myGeneration { self.viewModel.status = .capturing }
                 }
-                await manager.run(chunks: chunks)
+                if let diarizer {
+                    await self.runDiarized(chunks: chunks, diarizer: diarizer, manager: manager)
+                } else {
+                    await manager.run(chunks: chunks)
+                }
             } catch let error as CaptureError {
                 await MainActor.run { self.viewModel.status = .error(error.localizedDescription) }
             } catch is CancellationError {
@@ -343,6 +373,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         viewModel.status = .stopped
 
         Task { await coordinator?.stop() }
+    }
+
+    /// Diarized pipeline: feed captured PCM to Deepgram (transcribe + diarize),
+    /// then translate + publish each finalized speaker segment via Groq. Each
+    /// speaker becomes a "Speaker N" source so the overlay labels/groups it.
+    private func runDiarized(chunks: AsyncStream<AudioChunk>,
+                             diarizer: SpeakerDiarizer,
+                             manager: GroqTranslationManager) async {
+        let segments = await diarizer.start()
+        await withTaskGroup(of: Void.self) { group in
+            // Feed audio: strip the 44-byte WAV header → raw linear-16 PCM.
+            group.addTask {
+                for await chunk in chunks {
+                    if Task.isCancelled { break }
+                    if chunk.wav.count > 44 {
+                        await diarizer.send(pcm: chunk.wav.subdata(in: 44 ..< chunk.wav.count))
+                    }
+                }
+                await diarizer.finish()
+            }
+            // Translate + publish each speaker segment (concurrently).
+            group.addTask {
+                var id: UInt64 = 0
+                await withTaskGroup(of: Void.self) { inner in
+                    for await segment in segments {
+                        if Task.isCancelled { break }
+                        id &+= 1
+                        let segID = id
+                        let source = AudioSource(bundleID: "speaker-\(segment.speaker)",
+                                                 name: "Speaker \(segment.speaker + 1)")
+                        let english = segment.text
+                        inner.addTask { await manager.translateAndPublish(source: source, id: segID, english: english) }
+                    }
+                    await inner.waitForAll()
+                }
+            }
+            await group.waitForAll()
+        }
     }
 
     private func handleEngineError(_ error: CaptureError) {
