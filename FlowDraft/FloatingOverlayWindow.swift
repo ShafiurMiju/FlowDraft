@@ -28,7 +28,9 @@ final class FloatingPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = false
 
-        ignoresMouseEvents = true              // click-through
+        // Interactive by default so the transcript feed can be scrolled. Toggle to
+        // click-through from the menu when you'd rather it not block what's beneath.
+        ignoresMouseEvents = false
         isMovableByWindowBackground = false
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
@@ -45,7 +47,7 @@ final class FloatingPanel: NSPanel {
 final class OverlayWindowController {
 
     let panel: FloatingPanel
-    private let size = NSSize(width: 760, height: 128)
+    private let size = NSSize(width: 760, height: 300)
     private nonisolated(unsafe) var screenObserver: NSObjectProtocol?
 
     init(viewModel: TranslationViewModel) {
@@ -70,6 +72,11 @@ final class OverlayWindowController {
 
     func show() { panel.orderFrontRegardless() }
     func hide() { panel.orderOut(nil) }
+
+    /// When `true`, the overlay ignores all mouse events (clicks AND scroll) and
+    /// lets them pass to whatever is underneath. When `false`, the transcript feed
+    /// is scrollable but the panel intercepts mouse events within its bounds.
+    func setClickThrough(_ on: Bool) { panel.ignoresMouseEvents = on }
 
     private func reposition() {
         // Prefer the display the user is actually working on (the one under the

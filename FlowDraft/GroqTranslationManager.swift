@@ -5,14 +5,17 @@
 //  Two-stage Groq pipeline per audio chunk:
 //    1. POST /audio/transcriptions  (whisper-large-v3-turbo)  -> English text
 //    2. POST /chat/completions      (llama-3.1-8b-instant)     -> Bangla text
-//  then publishes the Bangla line to the MainActor view model.
+//  then publishes the Bangla line to the MainActor view model, tagged with the
+//  app the audio came from.
 //
 //  Backpressure / ordering
 //  ------------------------
 //  Chunks are processed with **bounded concurrency** (maxConcurrentRequests) so a
 //  slow or retried round-trip can't stall newer audio. The only serialized point
-//  is publishing, gated by a strict `>` sequence check so the freshest subtitle
-//  always wins and a late, stale completion can never clobber a newer line.
+//  is publishing, gated by a strict `>` sequence check **per source** so the
+//  freshest subtitle for each app always wins and a late, stale completion can
+//  never clobber a newer line. (Sequences are independent across sources, so the
+//  guard is keyed by bundle id.)
 //
 
 import Foundation
@@ -23,8 +26,9 @@ actor GroqTranslationManager {
     private let session: URLSession
     private weak var viewModel: TranslationViewModel?
 
-    /// Highest sequence id already shown. Publishing is the one serialized step.
-    private var lastPublishedSequence: UInt64 = 0
+    /// Highest sequence id already shown, **per source** (keyed by bundle id).
+    /// Publishing is the one serialized step.
+    private var lastPublishedSequence: [String: UInt64] = [:]
 
     init(viewModel: TranslationViewModel) throws {
         guard let key = Self.resolveAPIKey(), !key.isEmpty else { throw GroqError.missingAPIKey }
@@ -69,7 +73,7 @@ actor GroqTranslationManager {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !bangla.isEmpty else { return }   // never blank a good subtitle
 
-            await publish(id: chunk.id, english: english, bangla: bangla)
+            await publish(source: chunk.source, id: chunk.id, english: english, bangla: bangla)
         } catch let error as GroqError {
             await report(error)
         } catch is CancellationError {
@@ -79,14 +83,15 @@ actor GroqTranslationManager {
         }
     }
 
-    /// Publish only if this chunk is newer than what's on screen. The check and
-    /// the sequence update happen with no intervening `await`, so they're atomic
-    /// within the actor even though `process` runs concurrently.
-    private func publish(id: UInt64, english: String, bangla: String) async {
-        guard id > lastPublishedSequence else { return }   // cheap early-out; avoids needless MainActor hops
-        lastPublishedSequence = id
+    /// Publish only if this chunk is newer than what's on screen **for its
+    /// source**. The check and the sequence update happen with no intervening
+    /// `await`, so they're atomic within the actor even though `process` runs
+    /// concurrently.
+    private func publish(source: AudioSource, id: UInt64, english: String, bangla: String) async {
+        guard id > (lastPublishedSequence[source.bundleID] ?? 0) else { return }   // cheap per-source early-out
+        lastPublishedSequence[source.bundleID] = id
         await MainActor.run { [weak viewModel] in
-            viewModel?.update(id: id, english: english, bangla: bangla)   // authoritative guard lives here
+            viewModel?.update(source: source, id: id, english: english, bangla: bangla)   // authoritative guard lives here
         }
     }
 
@@ -146,7 +151,7 @@ actor GroqTranslationManager {
 
         let payload = ChatRequest(
             model: AppConfig.translationModel,
-            temperature: 0.2,
+            temperature: 0.3,
             messages: [
                 .init(role: "system", content: AppConfig.translatorSystemPrompt),
                 .init(role: "user", content: english)

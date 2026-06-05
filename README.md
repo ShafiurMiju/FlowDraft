@@ -1,9 +1,13 @@
 # FlowDraft 🌊
 
-A native macOS utility that captures live English audio from a **Zoom** meeting,
-transcribes it with **Groq Whisper**, translates it to **Bangla (Bengali)** with a
-fast Groq chat model, and displays fluid subtitles on a borderless, click-through,
-always-on-top floating panel.
+A native macOS utility that captures live English audio from **any app on your Mac**
+(Zoom, Chrome, Teams, etc. — or all of them at once), transcribes it with **Groq
+Whisper**, translates it to **Bangla (Bengali)** with a fast Groq chat model, and
+displays fluid subtitles — **labeled with the app each line came from** — on a
+borderless, click-through, always-on-top floating panel.
+
+Pick specific apps from the menu-bar **Audio Source** submenu, or turn on
+**Auto-track all audio** to capture every running app that makes sound.
 
 Built with Swift 6, SwiftUI, ScreenCaptureKit, AVFoundation, and modern
 `async/await` concurrency.
@@ -13,18 +17,22 @@ Built with Swift 6, SwiftUI, ScreenCaptureKit, AVFoundation, and modern
 ## How it works
 
 ```
-ScreenCaptureKit ──▶ AudioCaptureEngine ──▶ GroqTranslationManager ──▶ Overlay (SwiftUI)
- (Zoom system audio)   • dedicated queue       • /audio/transcriptions   • borderless NSPanel
-                       • downmix → 16k mono     • /chat/completions       • click-through
-                       • ~2.5s WAV chunks       • bounded concurrency     • always-on-top
-                       • silence gate           • newest-wins publish
+                    ┌─ AudioCaptureEngine (Zoom)  ─┐
+ScreenCaptureKit ──▶├─ AudioCaptureEngine (Chrome)─┤▶ CaptureCoordinator ▶ GroqTranslationManager ▶ Overlay
+ (one stream per     └─ AudioCaptureEngine (…)     ─┘  • merges tagged       • /audio/transcriptions  • per-source
+  app — the OS pre-     • downmix → 16k mono           streams into one      • /chat/completions        labeled lines
+  mixes any multi-      • ~2.5s WAV chunks             • discovers apps      • bounded concurrency     • borderless,
+  app stream, so        • silence gate                • auto / explicit     • newest-wins PER SOURCE    click-through
+  per-app = per-        • stamps chunk.source           selection                                       • always-on-top
+  source attribution)
 ```
 
 | File | Role |
 |------|------|
-| `AudioCaptureEngine.swift` | Targets Zoom (`us.zoom.xos`), captures **only** its system audio, slices it into ~2.5 s **16 kHz mono 16-bit WAV** chunks (with a silence gate), emits them on an `AsyncStream`. |
+| `AudioCaptureEngine.swift` | Captures **one app's** system audio (filtered by bundle id), slices it into ~2.5 s **16 kHz mono 16-bit WAV** chunks (with a silence gate), stamps each with its `AudioSource`, emits them on an `AsyncStream`. |
+| `CaptureCoordinator.swift` | Resolves the selection (auto = all apps, capped; or an explicit set) to running apps, runs **one engine per app**, and merges their tagged streams into one. Also enumerates apps for the menu. |
 | `WAVEncoder.swift` | Builds the canonical 44-byte RIFF/WAVE header; RMS silence helper. |
-| `GroqTranslationManager.swift` | Whisper transcription → Llama translation, bounded-concurrency pipeline, crisp HTTP/error handling, retry/backoff. |
+| `GroqTranslationManager.swift` | Whisper transcription → Llama translation, bounded-concurrency pipeline, **per-source** newest-wins publishing, crisp HTTP/error handling, retry/backoff. |
 | `FloatingOverlayWindow.swift` | `NSPanel` subclass: borderless, transparent, click-through, `.floating` level. |
 | `ContentView.swift` | The dark-capsule subtitle UI with legible Bengali text. |
 | `AppModels.swift` | `AppConfig`, `AudioChunk`, status/error enums, the `@Observable` view model. |
@@ -98,11 +106,26 @@ open FlowDraft.xcodeproj
 5. Confirm `Info.plist` contains `LSUIElement = YES` and `NSMicrophoneUsageDescription`.
 
 ### 4. First run & permissions
-1. Start a Zoom meeting (or open the Zoom client).
+1. Open whatever app you want translated (a Zoom meeting, a browser tab, etc.).
 2. Launch FlowDraft. On first run macOS prompts for **Screen Recording** — approve it,
    then **relaunch** (macOS requires a relaunch after the first grant).
-3. The 🌊 menu-bar icon controls **Start / Stop / Quit**. Bangla subtitles appear in the
-   floating capsule near the bottom of the screen.
+3. The 🌊 menu-bar icon controls **Start / Stop / Quit** and the **Audio Source** picker.
+   Bangla subtitles appear in the floating capsule near the bottom of the screen, each
+   line labeled with the app it came from.
+
+### 5. Choosing what to capture (🌊 ▸ Audio Source)
+- **Specific apps** — check one or more running apps (defaults to Zoom). Each gets its
+  own capture stream and its own labeled subtitle line.
+- **Auto-track all audio** — captures every running app that makes sound, up to
+  `AppConfig.maxAutoSources` (default 6) to bound CPU. Silent apps cost nothing (the RMS
+  gate suppresses them before any API call).
+- Your choice is **persisted** and applied immediately — changing it while live restarts
+  capture automatically.
+
+> ⚠️ **Cost scales with talking apps.** Each app that's actually producing speech runs its
+> own transcribe→translate pipeline, and Groq's **10 s minimum billing per request** applies
+> per stream. Auto-track across several noisy apps multiplies usage; prefer an explicit
+> selection to keep cost predictable.
 
 ---
 
@@ -122,11 +145,12 @@ open FlowDraft.xcodeproj
 
 - **"Enable FlowDraft under Screen Recording…"** — Grant it in System Settings ▸
   Privacy & Security ▸ Screen Recording, then **relaunch**.
-- **"Zoom isn't running"** — The `us.zoom.xos` process must be running. Start your meeting first.
+- **"No capturable apps are running"** — None of your selected apps are running. Open one,
+  turn on **Auto-track all audio**, or pick a different app in 🌊 ▸ Audio Source.
 - **401/403** — Bad/missing `GROQ_API_KEY`.
-- **No subtitles but status is "Live"** — Make sure meeting audio is actually playing
-  through the Zoom app (not a separate browser tab), and that speakers aren't muted at
-  the source (FlowDraft captures Zoom's rendered audio).
+- **No subtitles but status is "Live"** — Make sure the **selected app** is actually
+  playing audio through your Mac (FlowDraft captures each app's rendered output), the
+  source isn't muted, and that app is checked under 🌊 ▸ Audio Source.
 - **Subtitles lag** — Increase `maxConcurrentRequests`, or your network/Groq latency
   exceeds the chunk cadence. The pipeline always shows the newest finished line.
 

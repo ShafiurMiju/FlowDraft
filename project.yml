@@ -20,6 +20,11 @@ settings:
     INFOPLIST_FILE: FlowDraft/Info.plist
     CODE_SIGN_ENTITLEMENTS: FlowDraft/FlowDraft.entitlements
     CODE_SIGN_STYLE: Automatic
+    # Stable signing identity so the Screen Recording (TCC) grant persists across
+    # rebuilds. Ad-hoc signing gives the app a new identity every build, which
+    # makes macOS treat each build as a new app and re-prompt / ignore the grant.
+    DEVELOPMENT_TEAM: "33RGJ5KD86"
+    CODE_SIGN_IDENTITY: "Apple Development"
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
 

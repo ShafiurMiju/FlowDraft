@@ -2,9 +2,11 @@
 //  AudioCaptureEngine.swift
 //  FlowDraft
 //
-//  Captures system audio from Zoom via ScreenCaptureKit, slices it into
-//  ~chunkDuration WAV packages (16 kHz mono 16-bit), and emits them on an
-//  AsyncStream.
+//  Captures system audio from ONE target application via ScreenCaptureKit, slices
+//  it into ~chunkDuration WAV packages (16 kHz mono 16-bit), tags each with its
+//  source app, and emits them on an AsyncStream. CaptureCoordinator runs one
+//  engine per app and merges their streams — per-app capture is the only way to
+//  attribute audio to a source, since the OS pre-mixes any multi-app stream.
 //
 //  Concurrency model
 //  -----------------
@@ -22,11 +24,34 @@ import AVFoundation
 import ScreenCaptureKit
 import CoreMedia
 
+// MARK: - Capture target
+
+/// What a single engine captures.
+enum CaptureTarget: Sendable {
+    /// One application (and its helper processes) by bundle id.
+    case app(AudioSource)
+    /// The entire display — every app's audio, mixed. Reliable for browsers /
+    /// Electron apps whose audio is rendered in helper processes.
+    case systemWide
+
+    /// The source stamped onto chunks from this target.
+    var source: AudioSource {
+        switch self {
+        case .app(let source): return source
+        case .systemWide:      return .system
+        }
+    }
+}
+
 // MARK: - Engine
 
 actor AudioCaptureEngine {
 
-    private let sampleQueue = DispatchQueue(label: "com.flowdraft.audio.samples", qos: .userInitiated)
+    /// What this engine captures. Chunks it emits are tagged with `target.source`.
+    private let target: CaptureTarget
+    private var source: AudioSource { target.source }
+
+    private let sampleQueue: DispatchQueue
     private let onError: (@Sendable (CaptureError) -> Void)?
 
     private var stream: SCStream?
@@ -34,14 +59,21 @@ actor AudioCaptureEngine {
     private var isRunning = false
     private var generation: UInt64 = 0
 
-    /// - Parameter onError: invoked (off the main actor) when the system tears
-    ///   the stream down unexpectedly. The closure is responsible for hopping to
-    ///   whatever actor it needs.
-    init(onError: (@Sendable (CaptureError) -> Void)? = nil) {
+    /// - Parameters:
+    ///   - target: the app or whole-display audio to capture.
+    ///   - onError: invoked (off the main actor) when the system tears the stream
+    ///     down unexpectedly. The closure is responsible for hopping to whatever
+    ///     actor it needs.
+    init(target: CaptureTarget, onError: (@Sendable (CaptureError) -> Void)? = nil) {
+        self.target = target
+        // Per-target queue label keeps Instruments traces readable when several
+        // engines run at once.
+        self.sampleQueue = DispatchQueue(
+            label: "com.flowdraft.audio.samples.\(target.source.bundleID)", qos: .userInitiated)
         self.onError = onError
     }
 
-    /// Begin capturing Zoom's system audio. Returns a stream of finished WAV
+    /// Begin capturing this app's system audio. Returns a stream of finished WAV
     /// chunks. Throws `CaptureError` on permission / discovery / setup failure.
     func start() async throws -> AsyncStream<AudioChunk> {
         if isRunning { await stop() }
@@ -59,17 +91,33 @@ actor AudioCaptureEngine {
             throw CaptureError.screenRecordingDenied
         }
 
-        guard let zoomApp = content.applications.first(where: { $0.bundleIdentifier == AppConfig.zoomBundleID }) else {
-            isRunning = false
-            throw CaptureError.zoomNotRunning
-        }
         guard let display = content.displays.first else {
             isRunning = false
             throw CaptureError.noDisplay
         }
 
-        // Include ONLY Zoom in the filter so we capture only its audio.
-        let filter = SCContentFilter(display: display, including: [zoomApp], exceptingWindows: [])
+        let filter: SCContentFilter
+        switch target {
+        case .app(let src):
+            // Capture the target app AND its helper processes. Browsers and Electron
+            // apps render audio in separate helper processes whose bundle ids are
+            // sub-namespaces of the parent — e.g. YouTube audio in Chrome comes from
+            // `com.google.Chrome.helper.renderer`, not `com.google.Chrome`. The prefix
+            // match folds every helper in while keeping the group attributed to one app.
+            let matching = content.applications.filter {
+                $0.bundleIdentifier == src.bundleID || $0.bundleIdentifier.hasPrefix(src.bundleID + ".")
+            }
+            guard !matching.isEmpty else {
+                isRunning = false
+                throw CaptureError.streamSetupFailed("\(src.name) is no longer running")
+            }
+            filter = SCContentFilter(display: display, including: matching, exceptingWindows: [])
+
+        case .systemWide:
+            // Whole display, every app. `excludesCurrentProcessAudio` (set below) keeps
+            // our own output out of the mix, so no app needs excluding here.
+            filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
+        }
 
         let config = SCStreamConfiguration()
         config.capturesAudio = true
@@ -90,6 +138,7 @@ actor AudioCaptureEngine {
         )
 
         let builder = AudioChunkBuilder(
+            source: source,
             queue: sampleQueue,
             continuation: continuation,
             onStreamError: { [weak self] error in
@@ -180,6 +229,8 @@ private final class ConverterInputSource: @unchecked Sendable {
 /// is sound.
 final class AudioChunkBuilder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
 
+    /// The app whose audio this builder packages — stamped onto every chunk.
+    private let source: AudioSource
     private let queue: DispatchQueue
     private let continuation: AsyncStream<AudioChunk>.Continuation
     private let onStreamError: @Sendable (Error) -> Void
@@ -198,9 +249,11 @@ final class AudioChunkBuilder: NSObject, SCStreamOutput, SCStreamDelegate, @unch
     private var targetSourceFrames = 0
     private var sequence: UInt64 = 0
 
-    init(queue: DispatchQueue,
+    init(source: AudioSource,
+         queue: DispatchQueue,
          continuation: AsyncStream<AudioChunk>.Continuation,
          onStreamError: @escaping @Sendable (Error) -> Void) {
+        self.source = source
         self.queue = queue
         self.continuation = continuation
         self.onStreamError = onStreamError
@@ -316,21 +369,27 @@ final class AudioChunkBuilder: NSObject, SCStreamOutput, SCStreamDelegate, @unch
         // AVAudioConverterInputBlock is @Sendable in Swift 6, so we can't capture a
         // mutable var or the non-Sendable AVAudioPCMBuffer directly. The block is
         // invoked synchronously on this thread, so a queue-confined holder is safe.
-        let source = ConverterInputSource(inBuf)
+        let inputSource = ConverterInputSource(inBuf)
         var convError: NSError?
         let inputBlock: AVAudioConverterInputBlock = { _, outStatus in
-            if source.consumed {
+            if inputSource.consumed {
                 outStatus.pointee = .noDataNow
                 return nil
             }
-            source.consumed = true
+            inputSource.consumed = true
             outStatus.pointee = .haveData
-            return source.buffer
+            return inputSource.buffer
         }
 
         let status = converter.convert(to: outBuf, error: &convError, withInputFrom: inputBlock)
-        guard status == .haveData || status == .endOfStream, convError == nil else {
-            if let convError { NSLog("FlowDraft: audio convert failed: \(convError.localizedDescription)") }
+        // `.inputRanDry` is the EXPECTED terminal status here: we feed one finite
+        // block, the input block then reports `.noDataNow`, and the converter drains
+        // what it has — producing valid output frames in `outBuf`. Only `.error`
+        // (or a populated `convError`) is a real failure; treating `.inputRanDry` as
+        // failure (as the old code did) silently discarded every single chunk, so no
+        // audio was ever transcribed.
+        guard status != .error, convError == nil else {
+            NSLog("FlowDraft: audio convert failed: \(convError?.localizedDescription ?? "status \(status.rawValue)")")
             return
         }
 
@@ -346,7 +405,7 @@ final class AudioChunkBuilder: NSObject, SCStreamOutput, SCStreamDelegate, @unch
 
         let wav = WAVEncoder.encode(pcm16: samples, sampleRate: Int(AppConfig.targetSampleRate))
         sequence &+= 1
-        continuation.yield(AudioChunk(id: sequence, wav: wav, capturedAt: Date()))
+        continuation.yield(AudioChunk(id: sequence, wav: wav, capturedAt: Date(), source: source))
     }
 
     // MARK: PCM extraction / downmix

@@ -17,8 +17,18 @@ enum AppConfig {
 
     // --- Capture target ---------------------------------------------------
 
-    /// Bundle identifier of the macOS Zoom client.
+    /// Bundle identifier of the macOS Zoom client. Used as the default capture
+    /// selection so the app behaves as before out of the box.
     static let zoomBundleID = "us.zoom.xos"
+
+    /// Our own bundle id — never captured (we'd just translate our own output).
+    static let ownBundleID = "com.flowdraft.app"
+
+    /// Safety cap for **auto-track** mode: capturing one ScreenCaptureKit stream
+    /// per running app is cheap while silent (the RMS gate suppresses idle apps),
+    /// but we still bound the number of live streams to protect CPU. Apps beyond
+    /// this many are dropped (and logged). User-selected apps are never capped.
+    static let maxAutoSources = 6
 
     // --- Chunking ---------------------------------------------------------
 
@@ -52,10 +62,12 @@ enum AppConfig {
     /// is slightly more accurate but slower; `distil-whisper*` is decommissioned.
     static let transcriptionModel = "whisper-large-v3-turbo"
 
-    /// Fast, low-latency chat model. Replaces the **decommissioned**
-    /// `llama3-8b-8192` (shut down 2025-08-30). Swap to `llama-3.3-70b-versatile`
-    /// for higher translation quality at the cost of latency.
-    static let translationModel = "llama-3.1-8b-instant"
+    /// Translation model. `llama-3.3-70b-versatile` produces clearer, more natural
+    /// Bangla (and sensibly keeps technical terms like ".NET"/"compile" in English)
+    /// than the faster `llama-3.1-8b-instant` — a better fit for understandable
+    /// subtitles. NOTE: avoid reasoning models (e.g. qwen3) here: they emit
+    /// `<think>…</think>` that would corrupt the subtitle text.
+    static let translationModel = "llama-3.3-70b-versatile"
 
     /// Spoken language of the meeting (improves Whisper accuracy/latency).
     static let sourceLanguage = "en"
@@ -65,21 +77,67 @@ enum AppConfig {
     /// stall newer audio and make subtitles fall permanently behind.
     static let maxConcurrentRequests = 3
 
-    /// The exact translator system prompt — used verbatim, do not soften.
-    static let translatorSystemPrompt = "You are a professional real-time subtitle translator for an app named FlowDraft. Translate the following conversational English text into natural, accurate, and fluid Bangla (Bengali). Output ONLY the final Bangla translation. Do not include any explanations, greetings, quotes, or conversational filler."
+    /// The translator system prompt. Optimizes for an *understandable* subtitle:
+    /// convey meaning in natural conversational Bangla rather than a literal
+    /// word-for-word rendering, and keep well-known technical terms in English.
+    static let translatorSystemPrompt = """
+    You are an expert interpreter creating Bangla (Bengali) subtitles from spoken English.
+    Convey the speaker's MEANING in clear, natural, easy-to-understand conversational Bangla — \
+    NOT a literal word-for-word translation. Rephrase so a Bangla speaker instantly understands.
+    Keep widely-known technical terms, product names, and code in English (e.g. .NET, compile, \
+    function, variable, console, app, API), since the audience is technical.
+    If the input is a sentence fragment, translate it naturally as a fragment.
+    Output ONLY the Bangla subtitle text — no explanations, notes, quotes, romanization, or English gloss.
+    """
+}
+
+// MARK: - Audio source
+
+/// The application a chunk's audio was captured from. `bundleID` is the stable
+/// identity (used for de-dup, selection, and per-source ordering); `name` is the
+/// human label shown in the overlay and the menu.
+struct AudioSource: Sendable, Identifiable, Hashable {
+    let bundleID: String
+    let name: String
+    var id: String { bundleID }
+
+    /// Sentinel source used when capturing the whole system (mixed) audio, where
+    /// no single app can be attributed.
+    static let system = AudioSource(bundleID: "__system__", name: "System Audio")
+
+    /// The whole-system sentinel — no per-app label worth showing in the UI.
+    var isSystem: Bool { bundleID == AudioSource.system.bundleID }
+}
+
+/// Which apps capture should listen to.
+/// - `.systemWide` — the entire display's audio (everything you hear), one mixed
+///   stream. Most reliable (works for browsers/Electron whose audio lives in
+///   helper processes), at the cost of per-app attribution.
+/// - `.auto`  — one stream per running app with audio (bounded by `maxAutoSources`).
+/// - `.apps`  — an explicit, user-chosen set of bundle identifiers.
+enum CaptureSelection: Sendable, Equatable {
+    case systemWide
+    case auto
+    case apps(Set<String>)
+
+    var isAuto: Bool { if case .auto = self { return true }; return false }
+    var isSystemWide: Bool { if case .systemWide = self { return true }; return false }
 }
 
 // MARK: - Audio chunk
 
 /// A finished, self-contained WAV file (16 kHz mono 16-bit) ready to upload.
 struct AudioChunk: Sendable, Identifiable {
-    /// Strictly increasing sequence number. Used by the pipeline to keep the
-    /// freshest subtitle on screen ("newest wins").
+    /// Per-source strictly increasing sequence number. Used by the pipeline to
+    /// keep the freshest subtitle on screen ("newest wins") **within a source**.
+    /// Sequences are independent across sources, so newest-wins is per-source.
     let id: UInt64
     /// Complete WAV file bytes (RIFF header + PCM).
     let wav: Data
     /// When the chunk was finalized.
     let capturedAt: Date
+    /// The app this audio came from.
+    let source: AudioSource
 }
 
 // MARK: - Status
@@ -87,7 +145,7 @@ struct AudioChunk: Sendable, Identifiable {
 enum CaptureStatus: Equatable, Sendable {
     case idle
     case requestingPermission
-    case waitingForZoom
+    case waitingForAudio
     case capturing
     case stopped
     case error(String)
@@ -98,7 +156,7 @@ extension CaptureStatus {
         switch self {
         case .idle:                 return "Idle"
         case .requestingPermission: return "Awaiting permission"
-        case .waitingForZoom:       return "Looking for Zoom"
+        case .waitingForAudio:      return "Looking for audio"
         case .capturing:            return "Live"
         case .stopped:              return "Stopped"
         case .error(let message):   return message
@@ -108,7 +166,7 @@ extension CaptureStatus {
     var color: Color {
         switch self {
         case .capturing:            return .green
-        case .waitingForZoom,
+        case .waitingForAudio,
              .requestingPermission: return .yellow
         case .error:                return .red
         case .idle, .stopped:       return .gray
@@ -119,7 +177,7 @@ extension CaptureStatus {
 // MARK: - Errors
 
 enum CaptureError: LocalizedError {
-    case zoomNotRunning
+    case noAudioSources
     case noDisplay
     case screenRecordingDenied
     case streamSetupFailed(String)
@@ -127,8 +185,8 @@ enum CaptureError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .zoomNotRunning:
-            return "Zoom isn’t running. Start your meeting, then press Start."
+        case .noAudioSources:
+            return "No capturable apps are running. Open the app you want to translate (or turn on Auto-track all audio), then press Start."
         case .noDisplay:
             return "No display available to capture."
         case .screenRecordingDenied:
@@ -173,6 +231,31 @@ enum GroqError: LocalizedError {
     }
 }
 
+// MARK: - Transcript line
+
+/// The latest translated line for one source. One line is kept per source so the
+/// overlay can show, e.g., a Zoom line and a Chrome line side by side and label
+/// each with the app it came from.
+struct TranscriptLine: Identifiable, Sendable {
+    let source: AudioSource
+    var english: String
+    var bangla: String
+    var updatedAt: Date
+    /// Highest per-source chunk id shown — the newest-wins guard for this source.
+    var sequence: UInt64
+    var id: String { source.bundleID }
+}
+
+/// One immutable line in the full running transcript (append-only history),
+/// distinct from `TranscriptLine` which is the latest-per-source live view.
+struct TranscriptEntry: Identifiable, Sendable {
+    let id: UInt64           // monotonic across all sources, in arrival order
+    let source: AudioSource
+    let english: String
+    let bangla: String
+    let at: Date
+}
+
 // MARK: - View model
 
 /// The single source of truth the overlay observes. MainActor-isolated; the
@@ -181,26 +264,43 @@ enum GroqError: LocalizedError {
 @Observable
 final class TranslationViewModel {
     var status: CaptureStatus = .idle
-    var englishText: String = ""
-    var banglaText: String = ""
     var lastUpdate: Date = .distantPast
 
-    /// Highest chunk id shown so far. The authoritative newest-wins guard lives
-    /// here, on the main actor that owns the displayed text, so a late, stale
-    /// completion can never overwrite a newer subtitle regardless of how the
-    /// pipeline's tasks interleave.
-    private(set) var lastShownID: UInt64 = 0
+    /// Latest line per source, keyed by bundle id. The authoritative
+    /// newest-wins guard lives here (per source), on the main actor that owns the
+    /// displayed text, so a late, stale completion can't clobber a newer line.
+    private(set) var lines: [String: TranscriptLine] = [:]
 
-    func update(id: UInt64, english: String, bangla: String) {
-        guard id > lastShownID else { return }
-        lastShownID = id
-        englishText = english
-        banglaText = bangla
-        lastUpdate = Date()
+    /// Lines most-recently-updated first — the order the overlay renders them.
+    var orderedLines: [TranscriptLine] {
+        lines.values.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    /// The freshest line across all sources (the "primary" subtitle).
+    var mostRecent: TranscriptLine? { orderedLines.first }
+
+    /// Append-only full transcript, oldest → newest, shown in the Transcript window.
+    private(set) var history: [TranscriptEntry] = []
+    private var historyCounter: UInt64 = 0
+    /// Keep memory bounded over very long sessions.
+    private let historyLimit = 2000
+
+    func update(source: AudioSource, id: UInt64, english: String, bangla: String) {
+        if let existing = lines[source.bundleID], id <= existing.sequence { return }
+        let now = Date()
+        lines[source.bundleID] = TranscriptLine(
+            source: source, english: english, bangla: bangla,
+            updatedAt: now, sequence: id
+        )
+        lastUpdate = now
+
+        historyCounter &+= 1
+        history.append(TranscriptEntry(id: historyCounter, source: source, english: english, bangla: bangla, at: now))
+        if history.count > historyLimit { history.removeFirst(history.count - historyLimit) }
     }
 
     func clearTranscript() {
-        englishText = ""
-        banglaText = ""
+        lines.removeAll()
+        history.removeAll()
     }
 }
