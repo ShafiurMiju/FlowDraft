@@ -1,0 +1,319 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0E37F8A76511BF2DED067718 /* GroqTranslationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFA9B35FB0EFCD25AFB09736 /* GroqTranslationManager.swift */; };
+		42FDC301639EF7ED09F67EC4 /* WAVEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45DD9F840CBE9A2CBC4A0B4E /* WAVEncoder.swift */; };
+		9209AF6384579CA690AF9033 /* FlowDraftApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A783DDA838E694354032ADF0 /* FlowDraftApp.swift */; };
+		C0D42ACC6EE53096EAD9A840 /* FloatingOverlayWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A56717F80759BD5B5C4276D2 /* FloatingOverlayWindow.swift */; };
+		CE4BE60533E57719E754797A /* AppModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F5EE1C16750E81F92935047 /* AppModels.swift */; };
+		E791AB05FDC8CDDBC452E3DB /* AudioCaptureEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CDD032C570920945C7571F0 /* AudioCaptureEngine.swift */; };
+		F4CF26A21D70899B6926DBEB /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0BEC1AC03AE1BC68DF75B2F /* ContentView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		12B50664EFAF9AA827F9B253 /* FlowDraft.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FlowDraft.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1CDD032C570920945C7571F0 /* AudioCaptureEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioCaptureEngine.swift; sourceTree = "<group>"; };
+		2F5EE1C16750E81F92935047 /* AppModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModels.swift; sourceTree = "<group>"; };
+		45DD9F840CBE9A2CBC4A0B4E /* WAVEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WAVEncoder.swift; sourceTree = "<group>"; };
+		A56717F80759BD5B5C4276D2 /* FloatingOverlayWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingOverlayWindow.swift; sourceTree = "<group>"; };
+		A783DDA838E694354032ADF0 /* FlowDraftApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowDraftApp.swift; sourceTree = "<group>"; };
+		BFA9B35FB0EFCD25AFB09736 /* GroqTranslationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroqTranslationManager.swift; sourceTree = "<group>"; };
+		F0BEC1AC03AE1BC68DF75B2F /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		312CB98CBFD44A757DAE1C09 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				12B50664EFAF9AA827F9B253 /* FlowDraft.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C4E28E2461654C3C1881D978 /* FlowDraft */ = {
+			isa = PBXGroup;
+			children = (
+				2F5EE1C16750E81F92935047 /* AppModels.swift */,
+				1CDD032C570920945C7571F0 /* AudioCaptureEngine.swift */,
+				F0BEC1AC03AE1BC68DF75B2F /* ContentView.swift */,
+				A56717F80759BD5B5C4276D2 /* FloatingOverlayWindow.swift */,
+				A783DDA838E694354032ADF0 /* FlowDraftApp.swift */,
+				BFA9B35FB0EFCD25AFB09736 /* GroqTranslationManager.swift */,
+				45DD9F840CBE9A2CBC4A0B4E /* WAVEncoder.swift */,
+			);
+			path = FlowDraft;
+			sourceTree = "<group>";
+		};
+		DA9412F43D9F801EBE181892 = {
+			isa = PBXGroup;
+			children = (
+				C4E28E2461654C3C1881D978 /* FlowDraft */,
+				312CB98CBFD44A757DAE1C09 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		FA6B7F333522A192CD647919 /* FlowDraft */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A8BE92980BABC109B36B2C29 /* Build configuration list for PBXNativeTarget "FlowDraft" */;
+			buildPhases = (
+				4CBB28B8805A72FD626BEF09 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = FlowDraft;
+			packageProductDependencies = (
+			);
+			productName = FlowDraft;
+			productReference = 12B50664EFAF9AA827F9B253 /* FlowDraft.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4663E49528F68151047589A0 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					FA6B7F333522A192CD647919 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = E8F414945BB99EAFE90B3789 /* Build configuration list for PBXProject "FlowDraft" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = DA9412F43D9F801EBE181892;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 312CB98CBFD44A757DAE1C09 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				FA6B7F333522A192CD647919 /* FlowDraft */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		4CBB28B8805A72FD626BEF09 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CE4BE60533E57719E754797A /* AppModels.swift in Sources */,
+				E791AB05FDC8CDDBC452E3DB /* AudioCaptureEngine.swift in Sources */,
+				F4CF26A21D70899B6926DBEB /* ContentView.swift in Sources */,
+				C0D42ACC6EE53096EAD9A840 /* FloatingOverlayWindow.swift in Sources */,
+				9209AF6384579CA690AF9033 /* FlowDraftApp.swift in Sources */,
+				0E37F8A76511BF2DED067718 /* GroqTranslationManager.swift in Sources */,
+				42FDC301639EF7ED09F67EC4 /* WAVEncoder.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		31E98C51B5611F6F217148AC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_ENTITLEMENTS = FlowDraft/FlowDraft.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				INFOPLIST_FILE = FlowDraft/Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.flowdraft.app;
+				PRODUCT_NAME = FlowDraft;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		37ADF55F1D3F0F26543D7A5F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				COMBINE_HIDPI_IMAGES = YES;
+				INFOPLIST_FILE = FlowDraft/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		855C4BF729AC7EE47AEB61BD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_ENTITLEMENTS = FlowDraft/FlowDraft.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				INFOPLIST_FILE = FlowDraft/Info.plist;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.flowdraft.app;
+				PRODUCT_NAME = FlowDraft;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		F4217979AE97B64A837BB669 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				COMBINE_HIDPI_IMAGES = YES;
+				INFOPLIST_FILE = FlowDraft/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A8BE92980BABC109B36B2C29 /* Build configuration list for PBXNativeTarget "FlowDraft" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F4217979AE97B64A837BB669 /* Debug */,
+				37ADF55F1D3F0F26543D7A5F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E8F414945BB99EAFE90B3789 /* Build configuration list for PBXProject "FlowDraft" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				855C4BF729AC7EE47AEB61BD /* Debug */,
+				31E98C51B5611F6F217148AC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 4663E49528F68151047589A0 /* Project object */;
+}

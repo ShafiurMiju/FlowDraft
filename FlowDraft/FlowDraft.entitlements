@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!--
+      App Sandbox is OFF.
+
+      ScreenCaptureKit + the Screen Recording TCC grant work most reliably for a
+      distributed utility WITHOUT the App Sandbox. Ship with Hardened Runtime
+      enabled (Signing & Capabilities ▸ Hardened Runtime) and Developer ID signing.
+
+      If you MUST sandbox (e.g. for the Mac App Store), set this to <true/> and keep
+      the network + audio-input entitlements below; be aware SCK behavior under the
+      sandbox is more restrictive and must be tested.
+    -->
+    <key>com.apple.security.app-sandbox</key>
+    <false/>
+
+    <!-- Outgoing connections to the Groq API. -->
+    <key>com.apple.security.network.client</key>
+    <true/>
+
+    <!-- Only needed if you add LOCAL microphone capture; harmless otherwise. -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+</dict>
+</plist>
