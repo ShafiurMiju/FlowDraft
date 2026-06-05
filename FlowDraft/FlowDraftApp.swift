@@ -25,7 +25,8 @@ struct FlowDraftApp: App {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
-    private var viewModel = TranslationViewModel()
+    private let store = TranscriptStore()
+    private lazy var viewModel = TranslationViewModel(store: store)
     private var overlay: OverlayWindowController?
     private var transcriptWindow: TranscriptWindowController?
     private var coordinator: CaptureCoordinator?
@@ -38,17 +39,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var clickThroughItem: NSMenuItem?
     private var diarizeItem: NSMenuItem?
+    private var overlayVisibilityItem: NSMenuItem?
+    private var statusHeaderItem: NSMenuItem?
+    private var startItem: NSMenuItem?
+    private var stopItem: NSMenuItem?
 
     /// The Audio Source submenu and a cache of apps to populate it. Rebuilt when
     /// the menu opens (fresh app list) and whenever the selection changes.
     private let sourcesMenu = NSMenu(title: "Audio Source")
     private var availableSources: [AudioSource] = []
+    private let translatorMenu = NSMenu(title: "Translator")
 
     private enum Keys {
         static let mode = "FlowDraft.mode"            // "system" | "auto" | "apps"
         static let selectedApps = "FlowDraft.selectedApps"
         static let clickThrough = "FlowDraft.clickThrough"   // overlay ignores mouse
         static let diarize = "FlowDraft.diarize"             // identify speakers
+        static let translator = "FlowDraft.translator"       // "groq" | "google"
+    }
+
+    /// Which service translates English → Bangla. Defaults to Groq.
+    private var translatorKind: TranslatorKind {
+        get { TranslatorKind(rawValue: UserDefaults.standard.string(forKey: Keys.translator) ?? "groq") ?? .groq }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: Keys.translator) }
     }
 
     /// When on, route audio through Deepgram for transcription + speaker
@@ -126,33 +139,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.button?.title = "🌊"
 
         let menu = NSMenu()
-        menu.delegate = self   // menuWillOpen refreshes the app list
+        menu.delegate = self            // menuWillOpen refreshes app list + control state
+        menu.autoenablesItems = false   // we control Start/Stop enabled state ourselves
         // No key equivalents: an LSUIElement / non-activating app has no app menu,
         // so these would never fire as global shortcuts and would mislead. The
         // items remain clickable from the status-bar menu.
-        let startItem = NSMenuItem(title: "Start Translating", action: #selector(menuStart), keyEquivalent: "")
-        let stopItem  = NSMenuItem(title: "Stop",              action: #selector(menuStop),  keyEquivalent: "")
+        let statusHeader = NSMenuItem(title: "Idle", action: nil, keyEquivalent: "")
+        statusHeader.isEnabled = false   // non-clickable status line
+        statusHeaderItem = statusHeader
+        let start = NSMenuItem(title: "Start Translating", action: #selector(menuStart), keyEquivalent: "")
+        let stop  = NSMenuItem(title: "Stop",              action: #selector(menuStop),  keyEquivalent: "")
+        startItem = start
+        stopItem = stop
+        let startItem = start, stopItem = stop   // keep local names below readable
         let transcriptItem = NSMenuItem(title: "Show Transcript", action: #selector(menuShowTranscript), keyEquivalent: "")
         let clearItem = NSMenuItem(title: "Clear Transcript",  action: #selector(menuClearTranscript), keyEquivalent: "")
         clickThroughItem = NSMenuItem(title: "Overlay click-through", action: #selector(toggleClickThrough), keyEquivalent: "")
         clickThroughItem?.toolTip = "When on, the overlay ignores the mouse (can't scroll it) and lets clicks/scroll pass to what's underneath."
         diarizeItem = NSMenuItem(title: "Identify speakers", action: #selector(toggleDiarize), keyEquivalent: "")
         diarizeItem?.toolTip = "Label lines by speaker (Speaker 1/2/3…) using Deepgram. Needs DEEPGRAM_API_KEY in ~/.flowdraft/config."
+        overlayVisibilityItem = NSMenuItem(title: "Hide Overlay", action: #selector(toggleOverlay), keyEquivalent: "")
+        let resetOverlayItem = NSMenuItem(title: "Reset Overlay Size & Position", action: #selector(resetOverlay), keyEquivalent: "")
+        resetOverlayItem.toolTip = "Drag the overlay by its top bar to move it, drag its edges to resize. This restores the default."
         let quitItem  = NSMenuItem(title: "Quit FlowDraft",    action: #selector(menuQuit),  keyEquivalent: "")
-        for entry in [startItem, stopItem, transcriptItem, clearItem, clickThroughItem, diarizeItem].compactMap({ $0 }) { entry.target = self }
+        for entry in [startItem, stopItem, transcriptItem, clearItem, clickThroughItem, diarizeItem, overlayVisibilityItem, resetOverlayItem].compactMap({ $0 }) { entry.target = self }
         quitItem.target = self
 
         let sourcesItem = NSMenuItem(title: "Audio Source", action: nil, keyEquivalent: "")
         sourcesItem.submenu = sourcesMenu
 
+        let translatorItem = NSMenuItem(title: "Translator", action: nil, keyEquivalent: "")
+        translatorItem.submenu = translatorMenu
+
+        menu.addItem(statusHeader)
+        menu.addItem(.separator())
         menu.addItem(startItem)
         menu.addItem(stopItem)
         menu.addItem(.separator())
         menu.addItem(sourcesItem)
+        menu.addItem(translatorItem)
         if let diarizeItem { menu.addItem(diarizeItem) }
         menu.addItem(transcriptItem)
         menu.addItem(clearItem)
+        menu.addItem(.separator())
         if let clickThroughItem { menu.addItem(clickThroughItem) }
+        if let overlayVisibilityItem { menu.addItem(overlayVisibilityItem) }
+        menu.addItem(resetOverlayItem)
         menu.addItem(.separator())
         menu.addItem(quitItem)
 
@@ -160,14 +192,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem = item
         clickThroughItem?.state = clickThrough ? .on : .off
         diarizeItem?.state = diarizeEnabled ? .on : .off
-
+        rebuildTranslatorMenu()
         rebuildSourcesMenu()
+        refreshControlState()
+    }
+
+    /// Reflect the current run state in the menu: a status line, plus enabling
+    /// Start when stopped and Stop when running.
+    private func refreshControlState() {
+        let running = pipelineTask != nil
+        startItem?.isEnabled = !running
+        stopItem?.isEnabled = running
+
+        let dot: String
+        switch viewModel.status {
+        case .capturing:                          dot = "🟢"
+        case .waitingForAudio, .requestingPermission: dot = "🟡"
+        case .error:                              dot = "🔴"
+        case .idle, .stopped:                     dot = "⚪️"
+        }
+        statusHeaderItem?.title = "\(dot)  \(viewModel.status.label)"
     }
 
     /// NSMenuDelegate: refresh the running-app list each time the menu opens so
     /// the Audio Source submenu reflects what's actually running right now.
     func menuWillOpen(_ menu: NSMenu) {
         refreshAvailableSources()
+        overlayVisibilityItem?.title = (overlay?.isVisible ?? true) ? "Hide Overlay" : "Show Overlay"
+        refreshControlState()
+    }
+
+    @objc private func toggleOverlay() {
+        overlay?.toggleVisible()
+        overlayVisibilityItem?.title = (overlay?.isVisible ?? true) ? "Hide Overlay" : "Show Overlay"
+    }
+
+    @objc private func resetOverlay() {
+        overlay?.resetFrame()
+        overlay?.show()
     }
 
     private func refreshAvailableSources() {
@@ -216,18 +278,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Build the Translator submenu (radio-style: Groq vs Google).
+    private func rebuildTranslatorMenu() {
+        translatorMenu.removeAllItems()
+        let current = translatorKind
+        let options: [(kind: TranslatorKind, title: String)] = [
+            (.groq,   "Groq — natural, keeps tech terms in English"),
+            (.google, "Google — literal, very reliable (needs key)")
+        ]
+        for option in options {
+            let item = NSMenuItem(title: option.title, action: #selector(selectTranslator(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = option.kind.rawValue
+            item.state = (option.kind == current) ? .on : .off
+            translatorMenu.addItem(item)
+        }
+    }
+
+    @objc private func selectTranslator(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let kind = TranslatorKind(rawValue: raw), kind != translatorKind else { return }
+        translatorKind = kind
+        rebuildTranslatorMenu()
+        if pipelineTask != nil { stop(); start() }   // apply immediately
+    }
+
     @objc private func menuStart() { start() }
-    @objc private func menuStop()  { stop() }
+    @objc private func menuStop()  { stop(); store.endSession() }   // user stop finalizes the session
 
     @objc private func menuShowTranscript() {
         if transcriptWindow == nil {
-            transcriptWindow = TranscriptWindowController(viewModel: viewModel)
+            transcriptWindow = TranscriptWindowController(store: store)
         }
         transcriptWindow?.show()
     }
 
     @objc private func menuClearTranscript() {
-        viewModel.clearTranscript()
+        viewModel.clearTranscript()   // clears the live overlay; saved sessions are kept
     }
 
     @objc private func toggleClickThrough() {
@@ -245,6 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
     @objc private func menuQuit() {
+        store.endSession()   // finalize the live session before exit
         // Tear capture down BEFORE terminating so the SCStreams / capture indicator
         // are released cleanly (applicationWillTerminate's detached task may not run).
         pipelineGeneration &+= 1
@@ -313,7 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let manager: GroqTranslationManager
         do {
-            manager = try GroqTranslationManager(viewModel: viewModel)
+            manager = try GroqTranslationManager(viewModel: viewModel, translatorKind: translatorKind)
         } catch {
             viewModel.status = .error(error.localizedDescription)
             return
@@ -325,6 +413,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.manager = manager
         self.coordinator = coordinator
         viewModel.status = .waitingForAudio
+
+        // Begin a transcript session on a fresh user Start (not on internal restarts
+        // from changing source/translator/diarize, where a session is already live).
+        if store.currentSessionID == nil {
+            store.beginSession()
+            viewModel.clearTranscript()   // overlay starts fresh for the new session
+        }
 
         let sel = selection
         pipelineGeneration &+= 1

@@ -124,6 +124,15 @@ enum CaptureSelection: Sendable, Equatable {
     var isSystemWide: Bool { if case .systemWide = self { return true }; return false }
 }
 
+/// Which service translates English → Bangla.
+/// - `.groq`   — Llama on Groq: natural, follows style (keeps tech terms in English).
+/// - `.google` — Google Cloud Translation v2: faithful/literal, very reliable
+///   (transliterates technical terms). Needs `GOOGLE_TRANSLATE_API_KEY`.
+enum TranslatorKind: String, Sendable, Equatable {
+    case groq
+    case google
+}
+
 // MARK: - Audio chunk
 
 /// A finished, self-contained WAV file (16 kHz mono 16-bit) ready to upload.
@@ -201,6 +210,7 @@ enum CaptureError: LocalizedError {
 
 enum GroqError: LocalizedError {
     case missingAPIKey
+    case missingGoogleKey
     case invalidResponse
     case unauthorized
     case rateLimited(retryAfter: TimeInterval)
@@ -213,6 +223,8 @@ enum GroqError: LocalizedError {
         switch self {
         case .missingAPIKey:
             return "No Groq API key. Set GROQ_API_KEY or create ~/.flowdraft/config."
+        case .missingGoogleKey:
+            return "Google translator selected but no key. Add GOOGLE_TRANSLATE_API_KEY=... to ~/.flowdraft/config, then Start again."
         case .invalidResponse:
             return "Malformed network response from Groq."
         case .unauthorized:
@@ -266,6 +278,14 @@ final class TranslationViewModel {
     var status: CaptureStatus = .idle
     var lastUpdate: Date = .distantPast
 
+    /// Persistent, session-based transcript store. Each published line is also
+    /// appended to the live session here (which writes it to disk).
+    let store: TranscriptStore
+
+    init(store: TranscriptStore) {
+        self.store = store
+    }
+
     /// Latest line per source, keyed by bundle id. The authoritative
     /// newest-wins guard lives here (per source), on the main actor that owns the
     /// displayed text, so a late, stale completion can't clobber a newer line.
@@ -297,6 +317,9 @@ final class TranslationViewModel {
         historyCounter &+= 1
         history.append(TranscriptEntry(id: historyCounter, source: source, english: english, bangla: bangla, at: now))
         if history.count > historyLimit { history.removeFirst(history.count - historyLimit) }
+
+        // Persist to the live session (session-wise, on disk).
+        store.append(source: source, id: id, english: english, bangla: bangla)
     }
 
     func clearTranscript() {

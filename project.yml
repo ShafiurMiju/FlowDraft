@@ -17,6 +17,7 @@ settings:
     ENABLE_HARDENED_RUNTIME: true
     PRODUCT_NAME: FlowDraft
     PRODUCT_BUNDLE_IDENTIFIER: com.flowdraft.app
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     INFOPLIST_FILE: FlowDraft/Info.plist
     CODE_SIGN_ENTITLEMENTS: FlowDraft/FlowDraft.entitlements
     CODE_SIGN_STYLE: Automatic

@@ -40,6 +40,12 @@ struct ContentView: View {
     /// get yanked down by the next line.
     @State private var atBottom = true
 
+    /// Window resize plumbing (supplied by the overlay controller). `currentSize`
+    /// reads the panel's size at drag start; `applySize` sets it (top-left fixed).
+    var currentSize: () -> CGSize = { .zero }
+    var applySize: (CGSize) -> Void = { _ in }
+    @State private var dragStartSize: CGSize?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             statusRow
@@ -51,7 +57,30 @@ struct ContentView: View {
         .padding(.bottom, 11)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(capsule)
+        .overlay(alignment: .bottomTrailing) { resizeGrip }
         .padding(12)
+    }
+
+    /// Draggable resize handle in the bottom-right corner.
+    private var resizeGrip: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(.white.opacity(0.4))
+            .frame(width: 26, height: 26)
+            .contentShape(Rectangle())
+            .help("Drag to resize")
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        let start = dragStartSize ?? currentSize()
+                        if dragStartSize == nil { dragStartSize = start }
+                        applySize(CGSize(width: start.width + value.translation.width,
+                                         height: start.height + value.translation.height))
+                    }
+                    .onEnded { _ in dragStartSize = nil }
+            )
+            .padding(.trailing, 16)
+            .padding(.bottom, 14)
     }
 
     // MARK: Live feed
@@ -191,7 +220,7 @@ struct ContentView: View {
 }
 
 #Preview {
-    let vm = TranslationViewModel()
+    let vm = TranslationViewModel(store: TranscriptStore())
     vm.status = .capturing
     vm.update(source: AudioSource(bundleID: "us.zoom.xos", name: "Zoom"), id: 1,
               english: "Right, so our console app prints hello world.",

@@ -22,7 +22,12 @@ import Foundation
 
 actor GroqTranslationManager {
 
-    private let apiKey: String
+    /// Groq key — used for Whisper STT and (when selected) Groq translation.
+    private let apiKey: String?
+    /// Google Cloud Translation key — used only when the Google translator is selected.
+    private let googleKey: String?
+    /// Which service translates English → Bangla.
+    private let translatorKind: TranslatorKind
     private let session: URLSession
     private weak var viewModel: TranslationViewModel?
 
@@ -30,10 +35,19 @@ actor GroqTranslationManager {
     /// Publishing is the one serialized step.
     private var lastPublishedSequence: [String: UInt64] = [:]
 
-    init(viewModel: TranslationViewModel) throws {
-        guard let key = Self.resolveAPIKey(), !key.isEmpty else { throw GroqError.missingAPIKey }
-        self.apiKey = key
+    init(viewModel: TranslationViewModel, translatorKind: TranslatorKind) throws {
+        self.translatorKind = translatorKind
+        self.apiKey = Self.resolveKey(named: "GROQ_API_KEY", barePrefix: "gsk_")
+        self.googleKey = Self.resolveKey(named: "GOOGLE_TRANSLATE_API_KEY", barePrefix: nil)
         self.viewModel = viewModel
+
+        // Fail fast if the selected translator's key is missing.
+        switch translatorKind {
+        case .groq:
+            guard let key = apiKey, !key.isEmpty else { throw GroqError.missingAPIKey }
+        case .google:
+            guard let key = googleKey, !key.isEmpty else { throw GroqError.missingGoogleKey }
+        }
 
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 30
@@ -128,6 +142,7 @@ actor GroqTranslationManager {
         let url = AppConfig.groqBaseURL.appendingPathComponent("audio/transcriptions")
         let boundary = "FlowDraft-\(UUID().uuidString)"
 
+        guard let apiKey else { throw GroqError.missingAPIKey }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -159,9 +174,43 @@ actor GroqTranslationManager {
         }
     }
 
-    // MARK: Stage 2 — translation (chat completion)
+    // MARK: Stage 2 — translation (Groq LLM or Google Cloud Translation)
 
+    /// Route to the selected translator.
     private func translate(english: String) async throws -> String {
+        switch translatorKind {
+        case .groq:   return try await translateViaGroq(english: english)
+        case .google: return try await translateViaGoogle(english: english)
+        }
+    }
+
+    /// Google Cloud Translation v2 (REST). Faithful/literal; no style control, so
+    /// it transliterates technical terms (API → এপিআই). Very reliable + fast.
+    private func translateViaGoogle(english: String) async throws -> String {
+        guard let googleKey else { throw GroqError.missingGoogleKey }
+        var comps = URLComponents(string: "https://translation.googleapis.com/language/translate/v2")!
+        comps.queryItems = [.init(name: "key", value: googleKey)]
+
+        var request = URLRequest(url: comps.url!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let payload = GoogleTranslateRequest(q: [english], source: "en", target: "bn", format: "text")
+        let body = try JSONEncoder().encode(payload)
+
+        let data = try await perform(request, body: body)
+        do {
+            let text = try JSONDecoder().decode(GoogleTranslateResponse.self, from: data)
+                .data.translations.first?.translatedText ?? ""
+            return Self.htmlUnescaped(text)
+        } catch {
+            throw GroqError.decoding(Self.bodyString(data))
+        }
+    }
+
+    /// Groq chat translation: natural, follows the system prompt (keeps tech terms
+    /// in English, conversational tone).
+    private func translateViaGroq(english: String) async throws -> String {
+        guard let apiKey else { throw GroqError.missingAPIKey }
         let url = AppConfig.groqBaseURL.appendingPathComponent("chat/completions")
 
         var request = URLRequest(url: url)
@@ -276,10 +325,11 @@ actor GroqTranslationManager {
         return text.rangeOfCharacter(from: .alphanumerics) != nil
     }
 
-    /// Resolve the API key from `GROQ_API_KEY`, then `~/.flowdraft/config`
-    /// (either a bare key or a `GROQ_API_KEY=...` line). Never hardcoded.
-    private static func resolveAPIKey() -> String? {
-        if let env = ProcessInfo.processInfo.environment["GROQ_API_KEY"]?
+    /// Resolve a named key from the environment, then `~/.flowdraft/config`
+    /// (a `NAME=...` line, or — if `barePrefix` is given — a bare token starting
+    /// with that prefix on its own line). Never hardcoded.
+    private static func resolveKey(named name: String, barePrefix: String?) -> String? {
+        if let env = ProcessInfo.processInfo.environment[name]?
             .trimmingCharacters(in: .whitespacesAndNewlines), !env.isEmpty {
             return env
         }
@@ -290,15 +340,24 @@ actor GroqTranslationManager {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") { continue }
             if let eq = line.firstIndex(of: "=") {
-                let key = line[..<eq].trimmingCharacters(in: .whitespaces)
-                if key == "GROQ_API_KEY" {
+                if line[..<eq].trimmingCharacters(in: .whitespaces) == name {
                     return line[line.index(after: eq)...].trimmingCharacters(in: .whitespaces)
                 }
-            } else if line.hasPrefix("gsk_") {
-                return line   // bare Groq key on its own line (validated prefix avoids junk tokens)
+            } else if let barePrefix, line.hasPrefix(barePrefix) {
+                return line   // bare key on its own line (validated prefix avoids junk tokens)
             }
         }
         return nil
+    }
+
+    /// Minimal HTML-entity unescape — Google v2 may escape `'`, `"`, `&` even with
+    /// `format=text`.
+    private static func htmlUnescaped(_ s: String) -> String {
+        s.replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&amp;", with: "&")
     }
 }
 
@@ -306,6 +365,19 @@ actor GroqTranslationManager {
 
 private struct TranscriptionResponse: Decodable {
     let text: String
+}
+
+private struct GoogleTranslateRequest: Encodable {
+    let q: [String]
+    let source: String
+    let target: String
+    let format: String
+}
+
+private struct GoogleTranslateResponse: Decodable {
+    struct DataField: Decodable { let translations: [Translation] }
+    struct Translation: Decodable { let translatedText: String }
+    let data: DataField
 }
 
 private struct ChatRequest: Encodable {
